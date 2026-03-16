@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Retro Tetris Face-Off</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
+        
+        :root {
+            --gb-darkest: #0f380f;
+            --gb-dark: #306230;
+            --gb-light: #8bac0f;
+            --gb-lightest: #9bbc0f;
+        }
+
+        body {
+            background-color: #1a1a1a;
+            color: var(--gb-darkest);
+            font-family: 'VT323', monospace;
+            overflow-x: hidden;
+            touch-action: none;
+        }
+
+        .gb-screen {
+            background-color: var(--gb-lightest);
+            border: 16px solid #333;
+            border-bottom-width: 40px;
+            border-radius: 10px 10px 40px 10px;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.5);
+        }
+
+        canvas {
+            background-color: var(--gb-light);
+            border: 2px solid var(--gb-darkest);
+        }
+
+        .stat-box {
+            border: 2px solid var(--gb-darkest);
+            padding: 4px;
+            background: var(--gb-lightest);
+            text-transform: uppercase;
+        }
+
+        .pixel-text {
+            font-size: 1.25rem;
+            line-height: 1;
+        }
+
+        .label-text {
+            font-size: 0.75rem;
+            letter-spacing: 1px;
+        }
+
+        .neo-button {
+            background-color: var(--gb-dark);
+            color: var(--gb-lightest);
+            border: 2px solid var(--gb-darkest);
+            transition: all 0.1s;
+        }
+
+        .neo-button:active {
+            transform: translateY(2px);
+            background-color: var(--gb-darkest);
+        }
+
+        .hidden-game { display: none; }
+        .visible-multiplayer { display: flex !important; }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4">
+
+    <!-- Connection UI -->
+    <div id="connection-panel" class="mb-4 flex flex-wrap gap-2 items-center justify-center p-4 bg-gb-lightest border-4 border-gb-darkest rounded shadow-lg max-w-lg w-full">
+        <div class="flex flex-col gap-1 flex-grow">
+            <span class="label-text">YOUR ID:</span>
+            <span id="my-id" class="pixel-text font-bold">---</span>
+        </div>
+        <div class="flex gap-2 w-full sm:w-auto">
+            <input id="peer-id-input" type="text" placeholder="OPPONENT ID" class="stat-box outline-none w-full sm:w-32 uppercase text-xs">
+            <button id="connect-btn" class="neo-button px-3 py-1 uppercase text-xs font-bold">Connect</button>
+        </div>
+        <div id="status-text" class="text-xs uppercase w-full text-center mt-2 opacity-70">Single Player Mode</div>
+    </div>
+
+    <div class="flex flex-col lg:flex-row gap-4 items-center">
+        <!-- PLAYER 1 (YOU) -->
+        <div class="gb-screen p-4 flex flex-col items-center">
+            <div class="flex flex-row gap-4 items-start">
+                <div class="flex flex-col gap-2 w-20">
+                    <div class="stat-box">
+                        <p class="label-text">Score</p>
+                        <p id="p1-score" class="pixel-text font-bold">000000</p>
+                    </div>
+                    <div class="stat-box">
+                        <p class="label-text">Level</p>
+                        <p id="p1-level" class="pixel-text font-bold">01</p>
+                    </div>
+                    <button id="toggle-audio" class="stat-box text-left hover:bg-gb-light transition-colors">
+                        <p class="label-text">Audio</p>
+                        <p id="audio-status" class="pixel-text text-sm">ON</p>
+                    </button>
+                </div>
+
+                <div class="relative">
+                    <canvas id="tetris-p1" width="200" height="400"></canvas>
+                    <div id="overlay-p1" class="absolute inset-0 bg-gb-light/90 flex flex-col items-center justify-center z-10 p-2 text-center">
+                        <h1 class="text-2xl font-bold mb-1 uppercase border-b-2 border-gb-darkest">READY?</h1>
+                        <button id="start-btn" class="neo-button px-4 py-1 uppercase font-bold text-xs mt-4">Start</button>
+                    </div>
+                </div>
+
+                <div class="flex flex-col gap-2 w-20">
+                    <div class="stat-box">
+                        <p class="label-text">Next</p>
+                        <div class="flex justify-center py-1">
+                            <canvas id="next-p1" width="40" height="40"></canvas>
+                        </div>
+                    </div>
+                    <div class="stat-box">
+                        <p class="label-text">Hold</p>
+                        <div class="flex justify-center py-1">
+                            <canvas id="hold-p1" width="40" height="40"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- PLAYER 2 (OPPONENT) -->
+        <div id="p2-container" class="gb-screen p-4 flex flex-col items-center opacity-40 grayscale pointer-events-none transition-all duration-500">
+             <div class="flex flex-row gap-4 items-start">
+                <div class="flex flex-col gap-2 w-20">
+                    <div class="stat-box">
+                        <p class="label-text">Score</p>
+                        <p id="p2-score" class="pixel-text font-bold">000000</p>
+                    </div>
+                    <div class="stat-box">
+                        <p class="label-text">Lines</p>
+                        <p id="p2-lines" class="pixel-text font-bold">000</p>
+                    </div>
+                </div>
+
+                <div class="relative">
+                    <canvas id="tetris-p2" width="200" height="400"></canvas>
+                    <div id="p2-wait-msg" class="absolute inset-0 flex items-center justify-center text-center p-4">
+                        <p class="pixel-text text-sm uppercase">Waiting for Opponent...</p>
+                    </div>
+                </div>
+
+                <div class="flex flex-col gap-2 w-20">
+                    <div class="stat-box">
+                        <p class="label-text">Next</p>
+                        <div class="flex justify-center py-1">
+                            <canvas id="next-p2" width="40" height="40"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Controls -->
+    <div id="mobile-controls" class="md:hidden grid grid-cols-4 gap-2 mt-4 w-full max-w-sm">
+        <button id="ctrl-left" class="neo-button p-4 rounded text-xl">←</button>
+        <button id="ctrl-rotate" class="neo-button p-4 rounded text-xl">A</button>
+        <button id="ctrl-hold" class="neo-button p-4 rounded text-xl">H</button>
+        <button id="ctrl-right" class="neo-button p-4 rounded text-xl">→</button>
+        <button id="ctrl-down" class="neo-button p-2 rounded col-span-2 text-sm uppercase">Soft</button>
+        <button id="ctrl-up" class="neo-button p-2 rounded col-span-2 text-sm uppercase">Hard</button>
+    </div>
+
+    <script>
+        /** AUDIO ENGINE **/
+        const AudioEngine = (() => {
+            let audioCtx = null;
+            let isMuted = false;
+            let themeLoop = null;
+
+            const notes = {
+                'E4': 329.63, 'B3': 246.94, 'C4': 261.63, 'D4': 293.66, 'A3': 220.00,
+                'G3': 196.00, 'F3': 174.61, 'E3': 164.81, 'G#3': 207.65, 'A4': 440.00,
+                'F4': 349.23, 'G4': 392.00, 'B4': 493.88, 'C5': 523.25
+            };
+
+            const tetrisTheme = [
+                ['E4', 4], ['B3', 8], ['C4', 8], ['D4', 4], ['C4', 8], ['B3', 8],
+                ['A3', 4], ['A3', 8], ['C4', 8], ['E4', 4], ['D4', 8], ['C4', 8],
+                ['B3', 4], ['B3', 8], ['C4', 8], ['D4', 4], ['E4', 4],
+                ['C4', 4], ['A3', 4], ['A3', 4], [null, 4],
+                ['D4', 4], ['F4', 8], ['A4', 4], ['G4', 8], ['F4', 8],
+                ['E4', 4], ['C4', 8], ['E4', 4], ['D4', 8], ['C4', 8],
+                ['B3', 4], ['B3', 8], ['C4', 8], ['D4', 4], ['E4', 4],
+                ['C4', 4], ['A3', 4], ['A3', 4]
+            ];
+
+            function init() { if (audioCtx) return; audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+            function playNote(freq, start, duration, type = 'square', gainValue = 0.05) {
+                if (isMuted || !audioCtx) return;
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = type; osc.frequency.setValueAtTime(freq, start);
+                g.gain.setValueAtTime(gainValue, start);
+                g.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+                osc.connect(g); g.connect(audioCtx.destination);
+                osc.start(start); osc.stop(start + duration);
+            }
+
+            function playTheme() {
+                if (isMuted || !audioCtx) return;
+                let time = audioCtx.currentTime;
+                const beat = 60 / 150;
+                tetrisTheme.forEach(([note, div]) => {
+                    const dur = (4 / div) * beat;
+                    if (note) playNote(notes[note], time, dur, 'square', 0.03);
+                    time += dur;
+                });
+                themeLoop = setTimeout(playTheme, (time - audioCtx.currentTime) * 1000);
+            }
+
+            return {
+                start: () => { init(); if(audioCtx.state === 'suspended') audioCtx.resume(); clearTimeout(themeLoop); playTheme(); },
+                stop: () => clearTimeout(themeLoop),
+                toggleMute: () => { isMuted = !isMuted; if (isMuted) clearTimeout(themeLoop); else if (audioCtx) playTheme(); return isMuted; },
+                sfx: (type) => {
+                    if (isMuted || !audioCtx) return;
+                    const now = audioCtx.currentTime;
+                    if (type === 'rotate') playNote(440, now, 0.05, 'square', 0.05);
+                    if (type === 'drop') playNote(100, now, 0.1, 'square', 0.05);
+                    if (type === 'clear') { playNote(523, now, 0.1); playNote(659, now+0.1, 0.1); }
+                }
+            };
+        })();
+
+        /** GAME LOGIC **/
+        window.onload = () => {
+            const COLS = 10; const ROWS = 20; const BLOCK_SIZE = 20;
+            const PIECES = 'ILJOTSZ';
+            
+            // P1 Elements
+            const c1 = document.getElementById('tetris-p1'); const ctx1 = c1.getContext('2d');
+            const n1 = document.getElementById('next-p1'); const nctx1 = n1.getContext('2d');
+            const h1 = document.getElementById('hold-p1'); const hctx1 = h1.getContext('2d');
+            ctx1.scale(BLOCK_SIZE, BLOCK_SIZE); nctx1.scale(10, 10); hctx1.scale(10, 10);
+
+            // P2 Elements (Opponent)
+            const c2 = document.getElementById('tetris-p2'); const ctx2 = c2.getContext('2d');
+            const n2 = document.getElementById('next-p2'); const nctx2 = n2.getContext('2d');
+            ctx2.scale(BLOCK_SIZE, BLOCK_SIZE); nctx2.scale(10, 10);
+
+            // PeerJS Setup
+            let peer = new Peer();
+            let conn = null;
+            let isHost = false;
+
+            peer.on('open', (id) => {
+                document.getElementById('my-id').innerText = id;
+            });
+
+            peer.on('connection', (c) => {
+                if (conn) conn.close();
+                conn = c;
+                setupConnection();
+                isHost = true;
+                document.getElementById('status-text').innerText = "Opponent Connected!";
+                document.getElementById('p2-container').style.opacity = "1";
+                document.getElementById('p2-container').style.filter = "none";
+                document.getElementById('p2-wait-msg').style.display = "none";
+            });
+
+            document.getElementById('connect-btn').addEventListener('click', () => {
+                const remoteId = document.getElementById('peer-id-input').value;
+                if (!remoteId) return;
+                conn = peer.connect(remoteId);
+                setupConnection();
+                isHost = false;
+            });
+
+            function setupConnection() {
+                conn.on('open', () => {
+                    document.getElementById('status-text').innerText = "Connected to Opponent!";
+                    document.getElementById('p2-container').style.opacity = "1";
+                    document.getElementById('p2-container').style.filter = "none";
+                    document.getElementById('p2-wait-msg').style.display = "none";
+                    syncState();
+                });
+                conn.on('data', (data) => {
+                    if (data.type === 'STATE_UPDATE') {
+                        updateP2Board(data.payload);
+                    } else if (data.type === 'GAME_START') {
+                        startGame(false);
+                    }
+                });
+            }
+
+            function syncState() {
+                if (!conn || !conn.open) return;
+                conn.send({
+                    type: 'STATE_UPDATE',
+                    payload: {
+                        arena: arena,
+                        player: player,
+                        nextPieceType: nextPieceType
+                    }
+                });
+            }
+
+            function updateP2Board(payload) {
+                // Draw P2 Arena
+                ctx2.fillStyle = '#8bac0f';
+                ctx2.fillRect(0, 0, c2.width, c2.height);
+                drawMatrix(payload.arena, {x:0, y:0}, ctx2);
+                drawMatrix(payload.player.matrix, payload.player.pos, ctx2);
+                
+                // Stats
+                document.getElementById('p2-score').innerText = payload.player.score.toString().padStart(6, '0');
+                document.getElementById('p2-lines').innerText = payload.player.lines.toString().padStart(3, '0');
+                
+                // Next
+                nctx2.fillStyle = '#8bac0f';
+                nctx2.fillRect(0, 0, 40, 40);
+                const p = createPiece(payload.nextPieceType);
+                drawMatrix(p, {x: (4-p[0].length)/2, y: (4-p.length)/2}, nctx2);
+            }
+
+            function createPiece(type) {
+                if (type === 'I') return [[0,1,0,0],[0,1,0,0],[0,1,0,0],[0,1,0,0]];
+                if (type === 'L') return [[0,4,0],[0,4,0],[0,4,4]];
+                if (type === 'J') return [[0,2,0],[0,2,0],[2,2,0]];
+                if (type === 'O') return [[3,3],[3,3]];
+                if (type === 'Z') return [[7,7,0],[0,7,7],[0,0,0]];
+                if (type === 'S') return [[0,5,5],[5,5,0],[0,0,0]];
+                if (type === 'T') return [[0,6,0],[6,6,6],[0,0,0]];
+            }
+
+            function createMatrix(w, h) {
+                const matrix = [];
+                while (h--) matrix.push(new Array(w).fill(0));
+                return matrix;
+            }
+
+            function drawMatrix(matrix, offset, ctx, ghost = false) {
+                matrix.forEach((row, y) => {
+                    row.forEach((value, x) => {
+                        if (value !== 0) {
+                            const px = x + offset.x; const py = y + offset.y;
+                            if (ghost) {
+                                ctx.strokeStyle = '#306230'; ctx.lineWidth = 0.1;
+                                ctx.strokeRect(px + 0.1, py + 0.1, 0.8, 0.8);
+                                return;
+                            }
+                            ctx.fillStyle = '#0f380f'; ctx.fillRect(px, py, 1, 1);
+                            ctx.fillStyle = '#8bac0f'; ctx.fillRect(px + 0.1, py + 0.1, 0.8, 0.8);
+                            ctx.fillStyle = '#306230'; ctx.fillRect(px + 0.2, py + 0.2, 0.6, 0.6);
+                        }
+                    });
+                });
+            }
+
+            function collide(arena, player) {
+                const [m, o] = [player.matrix, player.pos];
+                for (let y = 0; y < m.length; ++y) {
+                    for (let x = 0; x < m[y].length; ++x) {
+                        if (m[y][x] !== 0 && (arena[y + o.y] && arena[y + o.y][x + o.x]) !== 0) return true;
+                    }
+                }
+                return false;
+            }
+
+            function merge(arena, player) {
+                player.matrix.forEach((row, y) => {
+                    row.forEach((value, x) => {
+                        if (value !== 0) arena[y + player.pos.y][x + player.pos.x] = value;
+                    });
+                });
+            }
+
+            function arenaSweep() {
+                let rowCount = 1; let cleared = false;
+                outer: for (let y = arena.length - 1; y > 0; --y) {
+                    for (let x = 0; x < arena[y].length; ++x) {
+                        if (arena[y][x] === 0) continue outer;
+                    }
+                    const row = arena.splice(y, 1)[0].fill(0);
+                    arena.unshift(row);
+                    ++y; player.score += rowCount * 100; player.lines += 1; rowCount *= 2; cleared = true;
+                }
+                if (cleared) {
+                    AudioEngine.sfx('clear');
+                    if (player.lines >= player.level * 10) {
+                        player.level++;
+                        dropInterval = Math.max(100, 1000 - (player.level - 1) * 100);
+                    }
+                }
+                updateStats();
+            }
+
+            function rotate(matrix, dir) {
+                for (let y = 0; y < matrix.length; ++y) {
+                    for (let x = 0; x < y; ++x) {
+                        [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]];
+                    }
+                }
+                if (dir > 0) matrix.forEach(row => row.reverse()); else matrix.reverse();
+            }
+
+            function playerRotate(dir) {
+                const pos = player.pos.x; let offset = 1;
+                rotate(player.matrix, dir);
+                while (collide(arena, player)) {
+                    player.pos.x += offset;
+                    offset = -(offset + (offset > 0 ? 1 : -1));
+                    if (offset > player.matrix[0].length) {
+                        rotate(player.matrix, -dir); player.pos.x = pos; return;
+                    }
+                }
+                AudioEngine.sfx('rotate');
+                syncState();
+            }
+
+            function playerDrop() {
+                player.pos.y++;
+                if (collide(arena, player)) {
+                    player.pos.y--; merge(arena, player); playerReset(); arenaSweep();
+                }
+                dropCounter = 0;
+                syncState();
+            }
+
+            function playerHardDrop() {
+                while (!collide(arena, player)) player.pos.y++;
+                player.pos.y--; merge(arena, player); AudioEngine.sfx('drop');
+                playerReset(); arenaSweep(); dropCounter = 0;
+                syncState();
+            }
+
+            function playerHold() {
+                if (player.hasHeld) return;
+                const currentType = player.type;
+                if (!player.holdType) { player.holdType = currentType; playerReset(); }
+                else {
+                    const nextType = player.holdType; player.holdType = currentType; player.type = nextType;
+                    player.matrix = createPiece(nextType); player.pos.y = 0;
+                    player.pos.x = (arena[0].length / 2 | 0) - (player.matrix[0].length / 2 | 0);
+                }
+                player.hasHeld = true;
+                drawSide(hctx1, player.holdType);
+                syncState();
+            }
+
+            function getGhostPosition() {
+                const ghostPos = { x: player.pos.x, y: player.pos.y };
+                while (!collide(arena, { pos: ghostPos, matrix: player.matrix })) ghostPos.y++;
+                ghostPos.y--; return ghostPos;
+            }
+
+            let nextPieceType = PIECES[PIECES.length * Math.random() | 0];
+
+            function playerReset() {
+                player.type = nextPieceType;
+                player.matrix = createPiece(nextPieceType);
+                nextPieceType = PIECES[PIECES.length * Math.random() | 0];
+                player.pos.y = 0;
+                player.pos.x = (arena[0].length / 2 | 0) - (player.matrix[0].length / 2 | 0);
+                player.hasHeld = false;
+                drawSide(nctx1, nextPieceType);
+                if (collide(arena, player)) gameOver();
+            }
+
+            function drawSide(ctx, type) {
+                ctx.fillStyle = '#8bac0f'; ctx.fillRect(0, 0, 40, 40);
+                if (!type) return;
+                const p = createPiece(type);
+                const offset = { x: (4-p[0].length)/2, y: (4-p.length)/2 };
+                drawMatrix(p, offset, ctx);
+            }
+
+            function updateStats() {
+                document.getElementById('p1-score').innerText = player.score.toString().padStart(6, '0');
+                document.getElementById('p1-level').innerText = player.level.toString().padStart(2, '0');
+            }
+
+            function gameOver() {
+                paused = true; gameState = 'GAME_OVER'; AudioEngine.stop();
+                document.getElementById('overlay-p1').style.display = 'flex';
+                document.getElementById('start-btn').innerText = 'RETRY';
+            }
+
+            function startGame(sendMsg = true) {
+                arena.forEach(row => row.fill(0));
+                player.score = 0; player.level = 1; player.lines = 0; player.holdType = null;
+                updateStats(); playerReset(); drawSide(hctx1, null);
+                gameState = 'PLAYING'; paused = false;
+                document.getElementById('overlay-p1').style.display = 'none';
+                lastTime = performance.now();
+                AudioEngine.start();
+                if (sendMsg && conn && conn.open) conn.send({ type: 'GAME_START' });
+                update();
+            }
+
+            const arena = createMatrix(COLS, ROWS);
+            const player = { pos: {x: 0, y: 0}, matrix: null, type: null, holdType: null, hasHeld: false, score: 0, level: 1, lines: 0 };
+            let dropCounter = 0; let dropInterval = 1000; let lastTime = 0; let paused = true; let gameState = 'START';
+
+            function update(time = 0) {
+                if (paused) return;
+                const deltaTime = time - lastTime; lastTime = time;
+                dropCounter += deltaTime;
+                if (dropCounter > dropInterval) playerDrop();
+                
+                // Draw P1
+                ctx1.fillStyle = '#8bac0f'; ctx1.fillRect(0, 0, c1.width, c1.height);
+                drawMatrix(arena, {x: 0, y: 0}, ctx1);
+                const gp = getGhostPosition(); drawMatrix(player.matrix, gp, ctx1, true);
+                drawMatrix(player.matrix, player.pos, ctx1);
+                
+                requestAnimationFrame(update);
+            }
+
+            document.addEventListener('keydown', e => {
+                if (gameState !== 'PLAYING' || paused) return;
+                if (e.keyCode === 37) { player.pos.x--; if(collide(arena, player)) player.pos.x++; }
+                if (e.keyCode === 39) { player.pos.x++; if(collide(arena, player)) player.pos.x--; }
+                if (e.keyCode === 40) playerDrop();
+                if (e.keyCode === 38) playerRotate(1);
+                if (e.keyCode === 32) playerHardDrop();
+                if (e.keyCode === 67) playerHold();
+                syncState();
+            });
+
+            document.getElementById('start-btn').addEventListener('click', () => startGame(true));
+            document.getElementById('toggle-audio').addEventListener('click', () => {
+                const m = AudioEngine.toggleMute();
+                document.getElementById('audio-status').innerText = m ? 'OFF' : 'ON';
+            });
+
+            // Mobile Controls
+            const mobileMap = {
+                'ctrl-left': () => { player.pos.x--; if(collide(arena, player)) player.pos.x++; },
+                'ctrl-right': () => { player.pos.x++; if(collide(arena, player)) player.pos.x--; },
+                'ctrl-down': () => playerDrop(), 'ctrl-up': () => playerHardDrop(),
+                'ctrl-rotate': () => playerRotate(1), 'ctrl-hold': () => playerHold()
+            };
+            Object.keys(mobileMap).forEach(id => {
+                const el = document.getElementById(id);
+                const action = (e) => { e.preventDefault(); if(!paused) { mobileMap[id](); syncState(); } };
+                el.addEventListener('mousedown', action); el.addEventListener('touchstart', action);
+            });
+        };
+    </script>
+</body>
+</html>
